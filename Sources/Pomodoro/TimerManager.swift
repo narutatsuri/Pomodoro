@@ -37,6 +37,10 @@ final class TimerManager {
     /// Set only while paused; holds the remaining interval so it survives the pause.
     private var frozenRemaining: TimeInterval?
     private var ticker: Timer?
+    /// Start of the interval currently being logged. Separate from `deadline`: this
+    /// tracks what actually happened, while `deadline` drives what should happen.
+    private var intervalStart: Date?
+    private var intervalPlanned: Int = 0
 
     var onBreakStarted: (() -> Void)?
     var onWorkPrompt: (() -> Void)?
@@ -68,6 +72,8 @@ final class TimerManager {
     // MARK: - Controls
 
     func startWork() {
+        // Also covers skipping a break: whatever was running gets cut short.
+        if isRunning { closeInterval(.early) }
         begin(.work, minutes: Settings.shared.workMinutes)
     }
 
@@ -75,8 +81,20 @@ final class TimerManager {
         startWork()
     }
 
+    /// Take the break early, mid-focus. The focus session counts toward the cycle —
+    /// you chose to end it — and the log records however long it actually ran.
+    func takeBreakNow() {
+        guard phase == .work else { return }
+        closeInterval(.early)
+        startBreakAfterWork()
+    }
+
+    var canTakeBreakNow: Bool { phase == .work }
+
     func pause() {
         guard isRunning, !isPaused else { return }
+        // Close the interval here so paused time is never counted as work.
+        closeInterval(.paused)
         frozenRemaining = remaining
         deadline = nil
         isPaused = true
@@ -88,10 +106,12 @@ final class TimerManager {
         deadline = Date().addingTimeInterval(frozen)
         frozenRemaining = nil
         isPaused = false
+        intervalStart = Date()
         tick()
     }
 
     func stop() {
+        closeInterval(.stopped)
         stopTicking()
         phase = .idle
         deadline = nil
@@ -104,6 +124,28 @@ final class TimerManager {
         completedSessions = 0
     }
 
+    /// Called on app termination so an in-flight interval is not silently lost.
+    func flushOpenInterval() {
+        closeInterval(.stopped)
+    }
+
+    // MARK: - Logging
+
+    private func closeInterval(_ reason: EndReason) {
+        defer { intervalStart = nil }
+        guard let start = intervalStart, phase != .idle else { return }
+        SessionLog.append(SessionRecord(kind: phase.rawValue, start: start, end: Date(),
+                                        endedBy: reason, plannedMinutes: intervalPlanned))
+    }
+
+    private func startBreakAfterWork() {
+        completedSessions += 1
+        let s = Settings.shared
+        let isLong = s.cycleCount > 0 && completedSessions % s.cycleCount == 0
+        begin(isLong ? .longBreak : .shortBreak,
+              minutes: isLong ? s.longBreakMinutes : s.shortBreakMinutes)
+    }
+
     // MARK: - Engine
 
     private func begin(_ newPhase: Phase, minutes: Int) {
@@ -112,6 +154,8 @@ final class TimerManager {
         frozenRemaining = nil
         deadline = Date().addingTimeInterval(Double(max(1, minutes)) * 60)
         displayRemaining = remaining
+        intervalStart = Date()
+        intervalPlanned = minutes
         startTicking()
         if newPhase.isBreak { onBreakStarted?() }
     }
@@ -143,14 +187,12 @@ final class TimerManager {
     private func advance() {
         switch phase {
         case .work:
-            completedSessions += 1
-            let s = Settings.shared
-            let isLong = s.cycleCount > 0 && completedSessions % s.cycleCount == 0
-            begin(isLong ? .longBreak : .shortBreak,
-                  minutes: isLong ? s.longBreakMinutes : s.shortBreakMinutes)
+            closeInterval(.completed)
+            startBreakAfterWork()
         case .shortBreak, .longBreak:
             // Break is over; wait for an explicit start so a finished break can't
             // silently roll into a focus session the user never agreed to.
+            closeInterval(.completed)
             stopTicking()
             phase = .idle
             deadline = nil

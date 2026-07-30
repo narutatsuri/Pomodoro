@@ -57,10 +57,82 @@ reported 0.00s.
 | File | Role |
 |---|---|
 | `TimerManager.swift` | the wall-clock engine and phase transitions |
+| `SessionLog.swift` | append-only interval log, hour bucketing, day summaries |
+| `DayReportView.swift` | the per-hour breakdown window |
 | `Overlay.swift` | break overlay: one window per screen, draws over fullscreen apps |
 | `PanelView.swift` | menu bar panel: controls, cycle dots, sliders |
 | `Settings.swift` | UserDefaults, keys unchanged from the original |
 | `reference/` | **the original 2025 binary — the only copy that exists** |
+
+## Break on demand
+
+Breaks are no longer only on the timer's terms:
+
+- **During focus** — "Break now" ends the focus session and starts the break early.
+- **During a break** — "Skip break" in the panel, or "Skip to Focus" on the overlay.
+
+Two decisions worth knowing, because they are judgement calls rather than
+consequences of anything:
+
+- **An early break still advances the cycle.** You ended the focus session, so it
+  counts toward the next long break. The rule is predictable and easy to reason
+  about; the log records the true duration either way, so nothing is distorted.
+- **Paused time is not work.** `pause()` closes the interval and `resume()` opens a
+  fresh one, so a session paused for lunch does not bank an hour of "focus".
+
+## Tracking and the day report
+
+Every focus and break interval is appended to
+`~/Library/Application Support/Pomodoro/sessions.jsonl`, one JSON object per line:
+
+```json
+{"kind":"work","start":"2026-07-30T09:00:00Z","end":"2026-07-30T09:25:00Z","endedBy":"completed","plannedMinutes":25}
+```
+
+`endedBy` is one of `completed` / `early` / `stopped` / `paused`. Intervals under 5
+seconds are dropped as mis-clicks. JSONL because it is cheap to append, safe to
+accumulate for years, and greppable without the app.
+
+**"Today's breakdown"** in the panel opens a window showing focus and break minutes
+per hour, as stacked bars on a shared 60-minute axis, with day-to-day navigation and
+a table view. Design notes:
+
+- An interval is **split across hour boundaries** — 09:50–10:15 contributes 10
+  minutes to 09:00 and 15 to 10:00. Day selection uses an overlap test, not
+  containment, so a session crossing midnight counts toward both days.
+- **Idle hours inside the active span are kept.** A gap at 11:00 between work at
+  10:00 and 12:00 is the point of the chart, not noise to be compressed away.
+- Series colours are categorical slots 1 and 2 in fixed order (focus always blue,
+  break always orange), with separate steps for dark mode. Validated at ΔE 24.7
+  (protan, light) and 26.8 (protan, dark). A legend and a table view both exist, so
+  identity never rests on colour alone.
+
+## Calibration — deliberately not built
+
+The obvious next question is "what work/break split actually suits me?", and the log
+is shaped to answer it without a migration. `plannedMinutes` is recorded on every
+interval specifically so historical settings never have to be guessed at, and
+`endedBy` distinguishes sessions that ran their course from ones cut short.
+
+That makes analyses like these available whenever you want them: completion rate by
+configured duration, how focus-share varies by hour of day, whether long breaks are
+followed by better or worse sessions. None of it is implemented — but no schema change
+is needed to start.
+
+## Self-test
+
+`SessionLog.summarize` is pure, so the arithmetic is exercised directly rather than
+through the file system:
+
+```sh
+POMO_SELFTEST=1 /Applications/Pomodoro.app/Contents/MacOS/Pomodoro
+```
+
+11 checks covering hour splitting, midnight crossing, day exclusion, work/break
+separation, idle-hour retention, focus share, and the append/read round-trip (through
+a temp file — it never writes to the real log). Retained rather than stripped, because
+this arithmetic will be touched again if calibration gets built. Run it after changing
+anything in `SessionLog`.
 
 ## Maintenance notes
 

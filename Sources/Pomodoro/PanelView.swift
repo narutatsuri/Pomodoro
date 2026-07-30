@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct PanelView: View {
+    @Environment(\.openWindow) private var openWindow
     private var timer: TimerManager { TimerManager.shared }
     private var settings: Settings { Settings.shared }
 
@@ -63,6 +64,16 @@ struct PanelView: View {
                 PanelButton(title: "Pause", prominent: true) { timer.pause() }
             }
 
+            // Break on demand, in whichever direction makes sense for the phase.
+            if timer.canTakeBreakNow {
+                PanelButton(title: "Break now", prominent: false) { timer.takeBreakNow() }
+            } else if timer.phase.isBreak {
+                PanelButton(title: "Skip break", prominent: false) {
+                    OverlayController.shared.hide()
+                    timer.skipBreakAndStartWork()
+                }
+            }
+
             if timer.isRunning {
                 PanelButton(title: "Stop", prominent: false) {
                     timer.stop()
@@ -92,9 +103,13 @@ struct PanelView: View {
 
     private var footer: some View {
         HStack {
-            Text("Changes are saved automatically")
-                .font(.system(size: 9))
-                .foregroundStyle(.tertiary)
+            Button("Today's breakdown") {
+                openWindow(id: DayReportWindow.id)
+                NSApp.activate(ignoringOtherApps: true)
+            }
+            .buttonStyle(.plain)
+            .font(.system(size: 10))
+            .foregroundStyle(Color.accentColor)
             Spacer()
             Button("Quit") { NSApplication.shared.terminate(nil) }
                 .buttonStyle(.plain)
