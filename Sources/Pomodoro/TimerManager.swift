@@ -112,6 +112,9 @@ final class TimerManager {
 
     func stop() {
         closeInterval(.stopped)
+        // Stopping by hand must actually stop things: without this, sitting in the
+        // editor would have auto-detection start a new session moments later.
+        WorkDetector.shared.suppress()
         stopTicking()
         phase = .idle
         deadline = nil

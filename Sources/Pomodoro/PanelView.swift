@@ -10,6 +10,8 @@ struct PanelView: View {
             header
             controls
             Divider()
+            detection
+            Divider()
             sliders
             Divider()
             footer
@@ -82,6 +84,39 @@ struct PanelView: View {
             }
             Spacer()
         }
+    }
+
+    private var detection: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text("When I start working")
+                    .font(.system(size: 10))
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Picker("", selection: Binding(
+                    get: { WorkDetector.shared.mode },
+                    set: { WorkDetector.shared.mode = $0 }
+                )) {
+                    ForEach(WorkDetectionMode.allCases, id: \.self) { Text($0.label).tag($0) }
+                }
+                .labelsHidden()
+                .controlSize(.mini)
+                .frame(width: 132)
+            }
+            Text(detectionHint)
+                .font(.system(size: 9))
+                .foregroundStyle(.tertiary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var detectionHint: String {
+        let d = WorkDetector.shared
+        guard d.mode != .off else { return "Detection off — start sessions yourself." }
+        let snoozed = d.suppressionRemaining
+        if snoozed > 60 { return "Snoozed for \(Int(snoozed / 60))m." }
+        if d.currentAppIsWork { return "\(d.currentAppName) counts as work." }
+        return "Watching for Cursor, iTerm2, VS Code…"
     }
 
     private var sliders: some View {

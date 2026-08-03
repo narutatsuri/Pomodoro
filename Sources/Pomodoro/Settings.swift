@@ -12,12 +12,17 @@ final class Settings {
     var shortBreakMinutes: Int { didSet { write(Key.short, shortBreakMinutes) } }
     var longBreakMinutes: Int { didSet { write(Key.long, longBreakMinutes) } }
     var cycleCount: Int { didSet { write(Key.cycles, cycleCount) } }
+    /// Whether focusing an editor should offer to start a session.
+    var workDetection: WorkDetectionMode {
+        didSet { UserDefaults.standard.set(workDetection.rawValue, forKey: Key.detect) }
+    }
 
     private enum Key {
         static let work = "workMinutes"
         static let short = "shortBreakMinutes"
         static let long = "longBreakMinutes"
         static let cycles = "cycleCount"
+        static let detect = "workDetection"
     }
 
     private init() {
@@ -29,6 +34,7 @@ final class Settings {
         shortBreakMinutes = read(Key.short, 5)
         longBreakMinutes = read(Key.long, 15)
         cycleCount = read(Key.cycles, 4)
+        workDetection = WorkDetectionMode(rawValue: d.string(forKey: Key.detect) ?? "") ?? .ask
     }
 
     private func write(_ key: String, _ value: Int) {

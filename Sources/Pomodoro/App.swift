@@ -24,8 +24,65 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             overlay.onStartWork = { overlay.hide(); timer.startWork() }
             overlay.onSkipToWork = { overlay.hide(); timer.skipBreakAndStartWork() }
             overlay.onClose = { overlay.hide() }
+
+            WorkApps.bootstrap()
+            let detector = WorkDetector.shared
+
+            detector.onShouldStartWork = { [weak self] in
+                guard let self else { return }
+                switch detector.mode {
+                case .off:
+                    return
+                case .auto:
+                    overlay.hide()
+                    timer.startWork()
+                case .ask:
+                    NudgePanel.shared.ask(
+                        "Starting work?",
+                        detail: "You've been in \(detector.currentAppName) for a while.",
+                        confirmTitle: "Start focus",
+                        onConfirm: {
+                            overlay.hide()
+                            timer.startWork()
+                        },
+                        onDecline: { detector.snooze() })
+                }
+                _ = self
+            }
+
+            // Going away pauses silently — there is nobody there to answer a prompt,
+            // and the point is that the logged minutes stay honest.
+            detector.onWentIdle = { [weak self] in
+                guard timer.phase == .work, !timer.isPaused else { return }
+                timer.pause()
+                self?.pausedByIdle = true
+            }
+
+            // Coming back is worth asking about, otherwise the timer sits paused and
+            // you carry on working without it.
+            detector.onCameBack = { [weak self] in
+                guard let self, self.pausedByIdle, timer.isPaused else { return }
+                self.pausedByIdle = false
+                guard detector.mode != .off else { return }
+                if detector.mode == .auto {
+                    timer.resume()
+                    return
+                }
+                NudgePanel.shared.ask(
+                    "Back at it?",
+                    detail: "Focus was paused while you were away.",
+                    confirmTitle: "Resume",
+                    onConfirm: { timer.resume() },
+                    onDecline: { timer.stop(); detector.snooze() })
+            }
+
+            detector.start()
         }
     }
+
+    /// Set when the detector paused a session, so "welcome back" only offers to
+    /// resume something we paused — never a pause the user made deliberately.
+    private var pausedByIdle = false
 
     static func selfTest() -> Never {
         var fails = 0
@@ -107,6 +164,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         } else {
             check("dates survive encoding", false, "nothing read back")
         }
+
+        // --- work detection ---
+        func input(mode: WorkDetectionMode = .ask, phase: Phase = .idle, appIsWork: Bool = true,
+                   focusedFor: TimeInterval? = 60, idle: TimeInterval = 2,
+                   suppressed: Bool = false, reportedIdle: Bool = false) -> WorkDetector.Input {
+            .init(mode: mode, phase: phase, appIsWork: appIsWork, focusedFor: focusedFor,
+                  idleSeconds: idle, isSuppressed: suppressed, alreadyReportedIdle: reportedIdle)
+        }
+        func decide(_ i: WorkDetector.Input) -> WorkDetector.Decision { WorkDetector.decide(i) }
+
+        check("sustained focus starts", decide(input()) == .startWork)
+        check("brief focus does not", decide(input(focusedFor: 5)) == .none, "5s of focus")
+        check("non-work app ignored", decide(input(appIsWork: false)) == .none)
+        check("off means off", decide(input(mode: .off)) == .none)
+        check("suppressed after manual stop", decide(input(suppressed: true)) == .none)
+        // Sitting in the editor untouched is not starting work.
+        check("idle in editor does not start", decide(input(idle: 120)) == .none, "2 min untouched")
+        // Never interrupt a break.
+        check("no start during a break",
+              decide(input(phase: .shortBreak)) == .none && decide(input(phase: .longBreak)) == .none)
+        check("no double-start while running", decide(input(phase: .work, idle: 2)) == .none)
+
+        check("going away pauses",
+              decide(input(phase: .work, idle: 200)) == .wentIdle, "200s > 180s limit")
+        check("idle reported only once",
+              decide(input(phase: .work, idle: 200, reportedIdle: true)) == .none)
+        check("returning is noticed",
+              decide(input(phase: .work, idle: 3, reportedIdle: true)) == .cameBack)
+        // An app switch mid-session must not end it — reading docs in a browser is work.
+        check("app switch does not stop a session",
+              decide(input(phase: .work, appIsWork: false, focusedFor: nil, idle: 5)) == .none)
 
         print(fails == 0 ? "\nALL PASS" : "\n\(fails) FAILURE(S)")
         exit(fails == 0 ? 0 : 1)

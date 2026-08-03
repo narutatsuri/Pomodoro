@@ -58,6 +58,8 @@ reported 0.00s.
 |---|---|
 | `TimerManager.swift` | the wall-clock engine and phase transitions |
 | `SessionLog.swift` | append-only interval log, hour bucketing, day summaries |
+| `WorkDetector.swift` | frontmost-app + idle watching; `decide()` is pure so it can be tested |
+| `NudgePanel.swift` | the floating "Starting work?" ask |
 | `DayReportView.swift` | the per-hour breakdown window |
 | `Overlay.swift` | break overlay: one window per screen, draws over fullscreen apps |
 | `PanelView.swift` | menu bar panel: controls, cycle dots, sliders |
@@ -79,6 +81,64 @@ consequences of anything:
   about; the log records the true duration either way, so nothing is distorted.
 - **Paused time is not work.** `pause()` closes the interval and `resume()` opens a
   fresh one, so a session paused for lunch does not bank an hour of "focus".
+
+## Noticing when you start working
+
+Forgetting to start the timer is the main way a Pomodoro app fails you, so the app
+watches for it. Two permission-free primitives do all the work:
+`NSWorkspace.frontmostApplication` for which app is in front, and
+`CGEventSource.secondsSinceLastEventType` for how long since a keypress. Nothing
+reads window contents or keystrokes — only *which* app is frontmost and *whether*
+input happened.
+
+When a work app has held focus for **30 seconds** and the timer is idle, you get a
+small floating ask — "Starting work?" — with **Start focus** / **Not now**. It is a
+non-activating panel, so answering never pulls focus out of the editor the question
+is about, and it gives up on its own after 25 seconds.
+
+Three modes, in the panel under "When I start working":
+
+| Mode | Behaviour |
+|---|---|
+| **Ask me** *(default)* | offers to start; you decide |
+| Start automatically | no prompt |
+| Off | nothing is watched |
+
+### The rules, and why they are these rules
+
+- **30 seconds of sustained focus**, not the moment an app comes forward — otherwise
+  alt-tabbing past Cursor would trigger a session.
+- **Sitting in the editor untouched does not count.** If there has been no input for
+  longer than the dwell time, you are looking at the screen, not working.
+- **Switching apps mid-session does not stop it.** Reading documentation in a browser
+  is work. Only *absence of input* ends a session, which is why start and stop use
+  different signals.
+- **Going away pauses silently** after 3 minutes of no input — there is nobody there
+  to answer a prompt, and it keeps the logged minutes honest. Coming back *does* ask
+  ("Back at it?"), because otherwise the timer sits paused while you carry on working.
+- **Declining snoozes for 15 minutes**, and pressing Stop by hand suppresses
+  auto-start for 10. Without that, stopping a session while sitting in Cursor would
+  just start another one moments later.
+
+### Which apps count
+
+`~/.config/pomodoro/work-apps.txt`, one per line, matched on bundle identifier or
+display name, re-read on every check:
+
+```
+Cursor
+com.todesktop.230313mzl4w4u92
+iTerm2
+com.googlecode.iterm2
+Code
+```
+
+Browsers, Slack and Notion are deliberately absent. Reading docs in Chrome is work,
+but *starting* a session because Chrome came forward would fire constantly.
+
+Finer granularity — "iTerm2, but only the tmux window running Claude Code" — is
+possible via iTerm2's scripting interface, but it costs an Automation permission and
+a poll of session contents. Not built; app-level has been enough.
 
 ## Tracking and the day report
 
