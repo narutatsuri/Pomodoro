@@ -168,9 +168,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // --- work detection ---
         func input(mode: WorkDetectionMode = .ask, phase: Phase = .idle, appIsWork: Bool = true,
                    focusedFor: TimeInterval? = 60, idle: TimeInterval = 2,
-                   suppressed: Bool = false, reportedIdle: Bool = false) -> WorkDetector.Input {
+                   suppressed: Bool = false, reportedIdle: Bool = false,
+                   away: TimeInterval = 600, locked: Bool = false) -> WorkDetector.Input {
             .init(mode: mode, phase: phase, appIsWork: appIsWork, focusedFor: focusedFor,
-                  idleSeconds: idle, isSuppressed: suppressed, alreadyReportedIdle: reportedIdle)
+                  idleSeconds: idle, isSuppressed: suppressed, alreadyReportedIdle: reportedIdle,
+                  awayThreshold: away, screenLocked: locked)
         }
         func decide(_ i: WorkDetector.Input) -> WorkDetector.Decision { WorkDetector.decide(i) }
 
@@ -187,9 +189,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         check("no double-start while running", decide(input(phase: .work, idle: 2)) == .none)
 
         check("going away pauses",
-              decide(input(phase: .work, idle: 200)) == .wentIdle, "200s > 180s limit")
+              decide(input(phase: .work, idle: 700)) == .wentIdle, "700s > 600s threshold")
+        // The whole point of the relaxed threshold: reading is not leaving.
+        check("reading does not pause",
+              decide(input(phase: .work, idle: 400)) == .none, "400s idle, under the threshold")
+        check("threshold is honoured",
+              decide(input(phase: .work, idle: 400, away: 300)) == .wentIdle,
+              "same 400s pauses when the threshold is 5 min")
+        // A locked screen is proof, so it does not wait out the threshold.
+        check("locked screen pauses at once",
+              decide(input(phase: .work, idle: 5, locked: true)) == .wentIdle)
+        check("unlocking resumes",
+              decide(input(phase: .work, idle: 5, reportedIdle: true, locked: false)) == .cameBack)
+        check("still locked stays paused",
+              decide(input(phase: .work, idle: 5, reportedIdle: true, locked: true)) == .none)
         check("idle reported only once",
-              decide(input(phase: .work, idle: 200, reportedIdle: true)) == .none)
+              decide(input(phase: .work, idle: 700, reportedIdle: true)) == .none)
         check("returning is noticed",
               decide(input(phase: .work, idle: 3, reportedIdle: true)) == .cameBack)
         // An app switch mid-session must not end it — reading docs in a browser is work.

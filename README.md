@@ -113,12 +113,44 @@ Three modes, in the panel under "When I start working":
 - **Switching apps mid-session does not stop it.** Reading documentation in a browser
   is work. Only *absence of input* ends a session, which is why start and stop use
   different signals.
-- **Going away pauses silently** after 3 minutes of no input — there is nobody there
-  to answer a prompt, and it keeps the logged minutes honest. Coming back *does* ask
-  ("Back at it?"), because otherwise the timer sits paused while you carry on working.
+- **Going away pauses silently** — there is nobody there to answer a prompt, and it
+  keeps the logged minutes honest. Coming back *does* ask ("Back at it?"), because
+  otherwise the timer sits paused while you carry on working. See below for what
+  "away" means.
 - **Declining snoozes for 15 minutes**, and pressing Stop by hand suppresses
   auto-start for 10. Without that, stopping a session while sitting in Cursor would
   just start another one moments later.
+
+### What "away" means — and what it is not
+
+**No camera, no microphone, no Bluetooth proximity, no screen reading.** Two signals,
+in order of confidence:
+
+| Signal | Meaning | Response |
+|---|---|---|
+| Screen locked, or display asleep | proof you left | pause immediately |
+| No keyboard/mouse for *N* minutes | a guess | pause after the threshold |
+
+The idle number comes from one call:
+
+```swift
+CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: .null)
+```
+
+Seconds since the last HID event. Any keypress or mouse movement resets it to zero.
+macOS hands this to any process without permission precisely because it reveals
+nothing about *what* you did — only *that* input happened.
+
+**Which is exactly why the threshold is generous.** Idle time cannot distinguish
+"left the desk" from "reading a paper" or "thinking", so it defaults to **10 minutes**
+and is adjustable from 2 to 60 under "Pause when idle for". It started at 3 minutes,
+which interrupted reading — a short threshold punishes the parts of the work that
+don't involve typing.
+
+The lock signal is what makes that safe: proper absences get caught the instant the
+screen locks, so the fuzzy signal doesn't have to be aggressive. Lock and display
+sleep are tracked separately and OR'd, since waking a display does not mean the screen
+was unlocked.
 
 ### Which apps count
 

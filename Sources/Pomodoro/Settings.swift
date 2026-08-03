@@ -16,6 +16,10 @@ final class Settings {
     var workDetection: WorkDetectionMode {
         didSet { UserDefaults.standard.set(workDetection.rawValue, forKey: Key.detect) }
     }
+    /// Minutes without keyboard or mouse before a session pauses. Generous by
+    /// default: idle time cannot tell "left the desk" from "reading a paper", so a
+    /// short threshold interrupts thinking. A locked screen bypasses this entirely.
+    var awayMinutes: Int { didSet { write(Key.away, awayMinutes) } }
 
     private enum Key {
         static let work = "workMinutes"
@@ -23,6 +27,7 @@ final class Settings {
         static let long = "longBreakMinutes"
         static let cycles = "cycleCount"
         static let detect = "workDetection"
+        static let away = "awayMinutes"
     }
 
     private init() {
@@ -35,6 +40,7 @@ final class Settings {
         longBreakMinutes = read(Key.long, 15)
         cycleCount = read(Key.cycles, 4)
         workDetection = WorkDetectionMode(rawValue: d.string(forKey: Key.detect) ?? "") ?? .ask
+        awayMinutes = read(Key.away, WorkDetector.defaultAwayMinutes)
     }
 
     private func write(_ key: String, _ value: Int) {

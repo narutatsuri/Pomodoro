@@ -35,8 +35,8 @@ final class WorkDetector {
     /// Focus a work app for this long before a session starts. Long enough that
     /// alt-tabbing past Cursor doesn't trigger one.
     nonisolated static let dwell: TimeInterval = 30
-    /// No keyboard or mouse for this long during a session means you left.
-    nonisolated static let idleLimit: TimeInterval = 180
+    /// Fallback for when the away threshold hasn't been configured.
+    nonisolated static let defaultAwayMinutes = 10
     /// After a manual Stop, don't immediately restart just because you're still
     /// sitting in the editor.
     nonisolated static let cooldown: TimeInterval = 600
@@ -48,6 +48,13 @@ final class WorkDetector {
     private var workAppFocusedSince: Date?
     private var poller: Timer?
     private var reportedIdle = false
+    /// Tracked separately and OR'd: waking the display does not mean the screen is
+    /// unlocked, so one must not clear the other.
+    private var isLocked = false
+    private var screensAsleep = false
+
+    /// Definite absence, as opposed to the guess that idle time represents.
+    var screenLocked: Bool { isLocked || screensAsleep }
 
     /// Fires when a work app has held focus long enough and the timer is idle.
     var onShouldStartWork: (() -> Void)?
@@ -83,6 +90,28 @@ final class WorkDetector {
             }
         }
         appChanged(to: NSWorkspace.shared.frontmostApplication)
+
+        // Locking the screen or letting the display sleep is unambiguous evidence you
+        // left, so it pauses immediately rather than waiting out the idle threshold.
+        // Both are permission-free notifications.
+        let distributed = DistributedNotificationCenter.default()
+        distributed.addObserver(forName: .init("com.apple.screenIsLocked"),
+                                object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.isLocked = true; self?.evaluate() }
+        }
+        distributed.addObserver(forName: .init("com.apple.screenIsUnlocked"),
+                                object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.isLocked = false; self?.evaluate() }
+        }
+        let workspace = NSWorkspace.shared.notificationCenter
+        workspace.addObserver(forName: NSWorkspace.screensDidSleepNotification,
+                              object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.screensAsleep = true; self?.evaluate() }
+        }
+        workspace.addObserver(forName: NSWorkspace.screensDidWakeNotification,
+                              object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.screensAsleep = false; self?.evaluate() }
+        }
 
         let t = Timer(timeInterval: 5, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.evaluate() }
@@ -132,6 +161,12 @@ final class WorkDetector {
         var idleSeconds: TimeInterval
         var isSuppressed: Bool
         var alreadyReportedIdle: Bool
+        /// How long without input before you count as away. User-configurable,
+        /// because idle time cannot distinguish "left the desk" from "reading".
+        var awayThreshold: TimeInterval = 600
+        /// Screen locked or display asleep — unambiguous, unlike idle time, so it
+        /// short-circuits the threshold entirely.
+        var screenLocked: Bool = false
     }
 
     enum Decision: Equatable { case none, startWork, wentIdle, cameBack }
@@ -145,8 +180,12 @@ final class WorkDetector {
             // While running, only absence of input ends things. Switching to a
             // browser to read documentation is still work, so app changes are
             // deliberately not a stop signal.
-            if i.idleSeconds >= idleLimit && !i.alreadyReportedIdle { return .wentIdle }
-            if i.idleSeconds < idleLimit && i.alreadyReportedIdle { return .cameBack }
+            //
+            // A locked screen is proof you left; a quiet keyboard is only a guess,
+            // which is why the guess gets a generous threshold and the proof does not.
+            let away = i.screenLocked || i.idleSeconds >= i.awayThreshold
+            if away && !i.alreadyReportedIdle { return .wentIdle }
+            if !away && i.alreadyReportedIdle { return .cameBack }
             return .none
         }
 
@@ -167,7 +206,9 @@ final class WorkDetector {
             focusedFor: workAppFocusedSince.map { Date().timeIntervalSince($0) },
             idleSeconds: Self.idleSeconds,
             isSuppressed: Date() < suppressedUntil,
-            alreadyReportedIdle: reportedIdle))
+            alreadyReportedIdle: reportedIdle,
+            awayThreshold: Double(Settings.shared.awayMinutes) * 60,
+            screenLocked: screenLocked))
 
         switch decision {
         case .none:
