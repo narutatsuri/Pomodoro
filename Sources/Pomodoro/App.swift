@@ -50,43 +50,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 _ = self
             }
 
-            // Going away pauses silently — there is nobody there to answer a prompt,
-            // and the point is that the logged minutes stay honest.
-            detector.onWentIdle = { [weak self] in
-                guard timer.phase == .work, !timer.isPaused else { return }
-                timer.pause()
-                self?.pausedByIdle = true
-            }
-
-            // Coming back is worth asking about, otherwise the timer sits paused and
-            // you carry on working without it.
-            detector.onCameBack = { [weak self] in
-                guard let self, self.pausedByIdle, timer.isPaused else { return }
-                self.pausedByIdle = false
-                guard detector.mode != .off else { return }
-                if detector.mode == .auto {
-                    timer.resume()
-                    return
-                }
-                NudgePanel.shared.ask(
-                    "Back at it?",
-                    detail: "Focus was paused while you were away. It stays paused until you say.",
-                    confirmTitle: "Resume",
-                    onConfirm: { timer.resume() },
-                    // Declining — or ignoring it until it times out — must leave the
-                    // session paused, never end it. This previously called stop(),
-                    // so a prompt you did not see destroyed the session outright and
-                    // read as "the timer stops when I click away".
-                    onDecline: { detector.snooze() })
-            }
-
+            // Nothing pauses a running session any more. The detector only ever
+            // offers to *start* one; stopping and pausing are yours alone.
             detector.start()
         }
     }
-
-    /// Set when the detector paused a session, so "welcome back" only offers to
-    /// resume something we paused — never a pause the user made deliberately.
-    private var pausedByIdle = false
 
     static func selfTest() -> Never {
         var fails = 0
@@ -172,11 +140,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // --- work detection ---
         func input(mode: WorkDetectionMode = .ask, phase: Phase = .idle, appIsWork: Bool = true,
                    focusedFor: TimeInterval? = 60, idle: TimeInterval = 2,
-                   suppressed: Bool = false, reportedIdle: Bool = false,
-                   away: TimeInterval = 600, locked: Bool = false) -> WorkDetector.Input {
+                   suppressed: Bool = false) -> WorkDetector.Input {
             .init(mode: mode, phase: phase, appIsWork: appIsWork, focusedFor: focusedFor,
-                  idleSeconds: idle, isSuppressed: suppressed, alreadyReportedIdle: reportedIdle,
-                  awayThreshold: away, screenLocked: locked)
+                  idleSeconds: idle, isSuppressed: suppressed)
         }
         func decide(_ i: WorkDetector.Input) -> WorkDetector.Decision { WorkDetector.decide(i) }
 
@@ -192,36 +158,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
               decide(input(phase: .shortBreak)) == .none && decide(input(phase: .longBreak)) == .none)
         check("no double-start while running", decide(input(phase: .work, idle: 2)) == .none)
 
-        check("going away pauses",
-              decide(input(phase: .work, idle: 700)) == .wentIdle, "700s > 600s threshold")
-        // The whole point of the relaxed threshold: reading is not leaving.
-        check("reading does not pause",
-              decide(input(phase: .work, idle: 400)) == .none, "400s idle, under the threshold")
-        check("threshold is honoured",
-              decide(input(phase: .work, idle: 400, away: 300)) == .wentIdle,
-              "same 400s pauses when the threshold is 5 min")
-        // A locked screen is proof, so it does not wait out the threshold.
-        check("locked screen pauses at once",
-              decide(input(phase: .work, idle: 5, locked: true)) == .wentIdle)
-        check("unlocking resumes",
-              decide(input(phase: .work, idle: 5, reportedIdle: true, locked: false)) == .cameBack)
-        check("still locked stays paused",
-              decide(input(phase: .work, idle: 5, reportedIdle: true, locked: true)) == .none)
-        check("idle reported only once",
-              decide(input(phase: .work, idle: 700, reportedIdle: true)) == .none)
-        check("returning is noticed",
-              decide(input(phase: .work, idle: 3, reportedIdle: true)) == .cameBack)
-        // An app switch mid-session must not end it — reading docs in a browser is work.
+        // Nothing the detector observes may touch a running session. These are the
+        // cases that used to pause one; every single one of them is now a no-op.
+        check("a long absence does not pause",
+              decide(input(phase: .work, idle: 700)) == .none, "11½ min untouched")
+        check("an hour away does not pause",
+              decide(input(phase: .work, idle: 3600)) == .none)
         check("app switch does not stop a session",
-              decide(input(phase: .work, appIsWork: false, focusedFor: nil, idle: 5)) == .none)
-        // Reading in a browser for nine minutes with the mouse still is not "away"
-        // at the default ten-minute threshold.
-        check("a long read in another app does not pause",
-              decide(input(phase: .work, appIsWork: false, focusedFor: nil, idle: 540)) == .none,
-              "9 min idle, 10 min threshold")
-        check("only inactivity past the threshold pauses",
-              decide(input(phase: .work, appIsWork: false, focusedFor: nil, idle: 620)) == .wentIdle,
-              "10m20s idle")
+              decide(input(phase: .work, appIsWork: false, focusedFor: nil, idle: 5)) == .none,
+              "reading docs in a browser is work")
+        check("no decision reachable during a session",
+              [2.0, 400, 700, 3600].allSatisfy { idle in
+                  [true, false].allSatisfy { isWork in
+                      decide(input(phase: .work, appIsWork: isWork,
+                                   focusedFor: isWork ? 60 : nil, idle: idle)) == .none
+                  }
+              },
+              "the only signal left is startWork, and that requires phase == .idle")
 
         print(fails == 0 ? "\nALL PASS" : "\n\(fails) FAILURE(S)")
         exit(fails == 0 ? 0 : 1)

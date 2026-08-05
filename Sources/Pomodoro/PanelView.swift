@@ -133,9 +133,6 @@ struct PanelView: View {
             SettingRow(title: "Cycles before Long Break", value: settings.cycleCount, range: 1...12, unit: "") {
                 settings.cycleCount = $0
             }
-            SettingRow(title: "Pause when idle for", value: settings.awayMinutes, range: 2...60, unit: "min") {
-                settings.awayMinutes = $0
-            }
         }
     }
 
