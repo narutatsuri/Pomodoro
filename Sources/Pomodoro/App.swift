@@ -70,10 +70,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
                 NudgePanel.shared.ask(
                     "Back at it?",
-                    detail: "Focus was paused while you were away.",
+                    detail: "Focus was paused while you were away. It stays paused until you say.",
                     confirmTitle: "Resume",
                     onConfirm: { timer.resume() },
-                    onDecline: { timer.stop(); detector.snooze() })
+                    // Declining — or ignoring it until it times out — must leave the
+                    // session paused, never end it. This previously called stop(),
+                    // so a prompt you did not see destroyed the session outright and
+                    // read as "the timer stops when I click away".
+                    onDecline: { detector.snooze() })
             }
 
             detector.start()
@@ -210,6 +214,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // An app switch mid-session must not end it — reading docs in a browser is work.
         check("app switch does not stop a session",
               decide(input(phase: .work, appIsWork: false, focusedFor: nil, idle: 5)) == .none)
+        // Reading in a browser for nine minutes with the mouse still is not "away"
+        // at the default ten-minute threshold.
+        check("a long read in another app does not pause",
+              decide(input(phase: .work, appIsWork: false, focusedFor: nil, idle: 540)) == .none,
+              "9 min idle, 10 min threshold")
+        check("only inactivity past the threshold pauses",
+              decide(input(phase: .work, appIsWork: false, focusedFor: nil, idle: 620)) == .wentIdle,
+              "10m20s idle")
 
         print(fails == 0 ? "\nALL PASS" : "\n\(fails) FAILURE(S)")
         exit(fails == 0 ? 0 : 1)
