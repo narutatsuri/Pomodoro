@@ -7,7 +7,10 @@ cd "$(dirname "$0")"
 
 APP="Pomodoro"
 BUNDLE="build/$APP.app"
-ORIG="reference/Pomodoro-original.app"
+# The original artwork, lifted out of the original app. The app itself is
+# kept only as reference/Pomodoro-original.app.zip: an unzipped .app on disk
+# is a second launchable Pomodoro with the same bundle id.
+ORIG="reference/resources"
 
 echo "==> Compiling"
 swift build -c release
@@ -19,7 +22,7 @@ cp ".build/release/$APP" "$BUNDLE/Contents/MacOS/$APP"
 
 # Reuse the original artwork so the app looks unchanged in the menu bar and Finder.
 for res in AppIcon.icns MenuBarIcon.png MenuBarIcon@2x.png; do
-  [ -f "$ORIG/Contents/Resources/$res" ] && cp "$ORIG/Contents/Resources/$res" "$BUNDLE/Contents/Resources/$res"
+  [ -f "$ORIG/$res" ] && cp "$ORIG/$res" "$BUNDLE/Contents/Resources/$res"
 done
 
 cat > "$BUNDLE/Contents/Info.plist" <<PLIST
@@ -33,8 +36,8 @@ cat > "$BUNDLE/Contents/Info.plist" <<PLIST
   <key>CFBundleExecutable</key><string>$APP</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>2.1.2</string>
-  <key>CFBundleVersion</key><string>4</string>
+  <key>CFBundleShortVersionString</key><string>2.1.3</string>
+  <key>CFBundleVersion</key><string>5</string>
   <key>CFBundleDevelopmentRegion</key><string>en</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSPrincipalClass</key><string>NSApplication</string>
