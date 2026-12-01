@@ -52,6 +52,8 @@ final class WorkDetector {
     /// When the current work app's dwell began: the later of the app coming
     /// forward and the timer last becoming idle (with no overlay up).
     private var workAppFocusedSince: Date?
+    /// A nudge is on screen; don't ask again until it is answered or times out.
+    private var awaitingAnswer = false
     private var poller: Timer?
 
     /// Fires when a work app has held focus long enough and the timer is idle.
@@ -66,9 +68,11 @@ final class WorkDetector {
 
     /// Declining a nudge should quiet it for a while rather than re-asking a minute
     /// later; that is what makes it a reminder instead of nagging.
+    /// The dwell clock is kept, so once the snooze ends you are asked again if
+    /// you are still in the same app — no app switch needed.
     func snooze(_ seconds: TimeInterval = 900, at now: Date = Date()) {
         suppressedUntil = now.addingTimeInterval(seconds)
-        workAppFocusedSince = nil
+        awaitingAnswer = false
     }
 
     /// Internal rather than private only so the self-test can use a fresh one.
@@ -97,9 +101,10 @@ final class WorkDetector {
     }
 
     /// Called when the user stops a session by hand, so auto-start doesn't undo it.
+    /// Like snooze, detection resumes after the cooldown without an app switch.
     func suppress(at now: Date = Date()) {
         suppressedUntil = now.addingTimeInterval(Self.cooldown)
-        workAppFocusedSince = nil
+        awaitingAnswer = false
     }
 
     var suppressionRemaining: TimeInterval {
@@ -172,6 +177,7 @@ final class WorkDetector {
     /// pure `decide` can be tested too.
     func step(mode: WorkDetectionMode, phase: Phase, overlayUp: Bool,
               idleSeconds: TimeInterval, at now: Date = Date()) -> Decision {
+        if phase != .idle { awaitingAnswer = false }
         // During a session, a break or the "Break over" prompt, the dwell clock
         // restarts: it measures focus since the timer went idle, not the 40
         // minutes you have been in the editor across focus and break.
@@ -185,9 +191,13 @@ final class WorkDetector {
             appIsWork: currentAppIsWork,
             focusedFor: workAppFocusedSince.map { now.timeIntervalSince($0) },
             idleSeconds: idleSeconds,
-            isSuppressed: now < suppressedUntil,
+            isSuppressed: now < suppressedUntil || awaitingAnswer,
             overlayUp: overlayUp))
-        if decision == .startWork { workAppFocusedSince = nil }
+        if decision == .startWork {
+            // Ask once; the answer (or the nudge timing out) snoozes or starts.
+            awaitingAnswer = mode == .ask
+            workAppFocusedSince = now
+        }
         return decision
     }
 }

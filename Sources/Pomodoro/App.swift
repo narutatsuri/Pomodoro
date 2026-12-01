@@ -230,6 +230,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         check("no nudge while the 'Break over' prompt is up",
               d.step(mode: .ask, phase: .idle, overlayUp: true, idleSeconds: 2, at: sec(40 * 60)) == .none)
 
+        d = WorkDetector()
+        d.focusChanged(isWork: true, name: "Cursor", at: t0)
+        let asked = d.step(mode: .ask, phase: .idle, overlayUp: false, idleSeconds: 2, at: sec(60)) == .startWork
+        check("an unanswered nudge is not repeated", asked
+              && d.step(mode: .ask, phase: .idle, overlayUp: false, idleSeconds: 2, at: sec(120)) == .none)
+        d.snooze(at: sec(120))                       // "Not now", or the nudge timing out
+        let quiet = d.step(mode: .ask, phase: .idle, overlayUp: false, idleSeconds: 2, at: sec(120 + 14 * 60)) == .none
+        check("'Not now' snoozes for 15 minutes, then asks again in the same app", quiet
+              && d.step(mode: .ask, phase: .idle, overlayUp: false, idleSeconds: 2, at: sec(120 + 15 * 60 + 5)) == .startWork)
+
+        d = WorkDetector()
+        d.focusChanged(isWork: true, name: "Cursor", at: t0)
+        _ = d.step(mode: .ask, phase: .work, overlayUp: false, idleSeconds: 2, at: sec(600))
+        d.suppress(at: sec(600))                     // Stop pressed
+        let cooling = d.step(mode: .ask, phase: .idle, overlayUp: false, idleSeconds: 2, at: sec(600 + 9 * 60)) == .none
+        check("after Stop's cooldown, detection resumes without an app switch", cooling
+              && d.step(mode: .ask, phase: .idle, overlayUp: false, idleSeconds: 2, at: sec(600 + 10 * 60 + 5)) == .startWork)
 
         print(fails == 0 ? "\nALL PASS" : "\n\(fails) FAILURE(S)")
         exit(fails == 0 ? 0 : 1)
