@@ -55,7 +55,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    static func selfTest() -> Never {
+    @MainActor static func selfTest() -> Never {
         // Everything the tests log goes to a throwaway directory, never the real log.
         let scratch = FileManager.default.temporaryDirectory
             .appendingPathComponent("pomo-selftest-\(UUID().uuidString)", isDirectory: true)
@@ -137,6 +137,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         } else {
             check("dates survive encoding", false, "nothing read back")
         }
+
+        // --- timer: a phase that completes during sleep ---
+        // Focus starts, the Mac sleeps overnight, and the completion is only seen
+        // at wake. It must be logged as ending at its deadline, not at wake time.
+        var clock = t(18, 0)
+        let sleeper = TimerManager(clock: { clock })
+        sleeper.startWork()
+        let planned = Double(Settings.shared.workMinutes) * 60
+        clock = clock.addingTimeInterval(23 * 3600)
+        sleeper.tick()
+        let slept = SessionLog.allRecords().first { $0.isWork }
+        check("phase completed during sleep ends at its deadline",
+              slept.map { abs($0.duration - planned) < 1 && $0.endedBy == .completed } == true,
+              slept.map { String(format: "logged %.0f min (expect %.0f)", $0.duration / 60, planned / 60) } ?? "nothing logged")
+        // The break that followed also completes in the night.
+        clock = clock.addingTimeInterval(23 * 3600)
+        sleeper.tick()
+        let rest = SessionLog.allRecords().first { !$0.isWork }
+        check("break completed during sleep ends at its deadline",
+              rest.map { $0.duration <= Double(max(Settings.shared.shortBreakMinutes, Settings.shared.longBreakMinutes)) * 60 + 1 } == true,
+              rest.map { String(format: "logged %.0f min", $0.duration / 60) } ?? "nothing logged")
+        // Stopping by hand still logs the real time.
+        let stopper = TimerManager(clock: { clock })
+        stopper.startWork()
+        clock = clock.addingTimeInterval(600)
+        stopper.pause()
+        let paused = SessionLog.allRecords().last
+        check("a pause still logs the time actually spent",
+              paused.map { abs($0.duration - 600) < 1 && $0.endedBy == .paused } == true)
 
         // --- work detection ---
         func input(mode: WorkDetectionMode = .ask, phase: Phase = .idle, appIsWork: Bool = true,

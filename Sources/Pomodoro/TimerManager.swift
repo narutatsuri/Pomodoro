@@ -45,7 +45,12 @@ final class TimerManager {
     var onBreakStarted: (() -> Void)?
     var onWorkPrompt: (() -> Void)?
 
-    private init() {
+    /// The wall clock. Replaceable only so the self-test can sleep through a
+    /// deadline without actually waiting.
+    private let now: () -> Date
+
+    init(clock: @escaping () -> Date = Date.init) {
+        now = clock
         // A tick lost to sleep can't corrupt the count any more, but the display
         // would still be stale until the next tick — re-sync the moment we wake.
         let nc = NSWorkspace.shared.notificationCenter
@@ -59,7 +64,7 @@ final class TimerManager {
     var remaining: TimeInterval {
         if let frozen = frozenRemaining { return frozen }
         guard let deadline else { return 0 }
-        return max(0, deadline.timeIntervalSinceNow)
+        return max(0, deadline.timeIntervalSince(now()))
     }
 
     var timeString: String {
@@ -103,10 +108,10 @@ final class TimerManager {
     func resume() {
         guard isPaused, let frozen = frozenRemaining else { return }
         // Re-anchor to now, so a pause of any length is honoured exactly.
-        deadline = Date().addingTimeInterval(frozen)
+        deadline = now().addingTimeInterval(frozen)
         frozenRemaining = nil
         isPaused = false
-        intervalStart = Date()
+        intervalStart = now()
         tick()
     }
 
@@ -137,7 +142,12 @@ final class TimerManager {
     private func closeInterval(_ reason: EndReason) {
         defer { intervalStart = nil }
         guard let start = intervalStart, phase != .idle else { return }
-        SessionLog.append(SessionRecord(kind: phase.rawValue, start: start, end: Date(),
+        // A phase that completed while the Mac slept is only noticed at wake. It
+        // ended at its deadline, not then — otherwise an overnight sleep logs a
+        // 23-hour focus session.
+        var end = now()
+        if reason == .completed, let deadline { end = min(end, deadline) }
+        SessionLog.append(SessionRecord(kind: phase.rawValue, start: start, end: end,
                                         endedBy: reason, plannedMinutes: intervalPlanned))
     }
 
@@ -155,9 +165,9 @@ final class TimerManager {
         phase = newPhase
         isPaused = false
         frozenRemaining = nil
-        deadline = Date().addingTimeInterval(Double(max(1, minutes)) * 60)
+        deadline = now().addingTimeInterval(Double(max(1, minutes)) * 60)
         displayRemaining = remaining
-        intervalStart = Date()
+        intervalStart = now()
         intervalPlanned = minutes
         startTicking()
         if newPhase.isBreak { onBreakStarted?() }
@@ -180,7 +190,8 @@ final class TimerManager {
         ticker = nil
     }
 
-    private func tick() {
+    /// Internal rather than private so the self-test can drive it.
+    func tick() {
         guard isRunning else { return }
         displayRemaining = remaining
         guard !isPaused, displayRemaining <= 0 else { return }
