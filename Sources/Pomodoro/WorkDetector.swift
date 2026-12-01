@@ -230,8 +230,7 @@ enum WorkApps {
 
     # Deliberately absent: browsers, Slack, Notion. Reading documentation in Chrome
     # is work, but *starting* a session because Chrome came forward would fire
-    # constantly. Focus starts on a clear signal and stops on inactivity, not on
-    # every app switch.
+    # constantly. Focus starts on a clear signal; only you pause or stop it.
     """
 
     static func bootstrap() {

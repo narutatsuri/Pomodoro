@@ -111,27 +111,22 @@ Three modes, in the panel under "When I start working":
 - **Sitting in the editor untouched does not count.** If there has been no input for
   longer than the dwell time, you are looking at the screen, not working.
 - **Switching apps mid-session does not stop it.** Reading documentation in a browser
-  is work. Only *absence of input* ends a session, which is why start and stop use
-  different signals.
-- **Going away pauses silently** — there is nobody there to answer a prompt, and it
-  keeps the logged minutes honest. Coming back *does* ask ("Back at it?"), because
-  otherwise the timer sits paused while you carry on working. See below for what
-  "away" means.
-- **Declining snoozes for 15 minutes**, and pressing Stop by hand suppresses
-  auto-start for 10. Without that, stopping a session while sitting in Cursor would
-  just start another one moments later.
+  is work.
+- **Nothing pauses or stops a session but you.** There is no idle or screen-lock
+  auto-pause: idle time cannot tell reading from absence, so every threshold was wrong
+  in one direction or the other. The detector only ever offers to *start* a session,
+  and only while the timer is idle; Pause and Stop are yours alone.
+- **The dwell clock restarts when a session or break ends**, and nothing is asked
+  while the break overlay or its "Break over" prompt is on screen. Staying in the
+  editor through a break does not count as 30 seconds of fresh focus.
+- **Declining snoozes for 15 minutes** — "Not now" and an unanswered ask alike — and
+  pressing Stop by hand suppresses auto-start for 10. When that time is up you are
+  asked again if you are still in a work app, without having to switch away and back.
 
-### What "away" means — and what it is not
+### The idle signal
 
-**No camera, no microphone, no Bluetooth proximity, no screen reading.** Two signals,
-in order of confidence:
-
-| Signal | Meaning | Response |
-|---|---|---|
-| Screen locked, or display asleep | proof you left | pause immediately |
-| No keyboard/mouse for *N* minutes | a guess | pause after the threshold |
-
-The idle number comes from one call:
+Input idleness is used for one thing only: sitting in the editor without touching
+anything does not *start* a session. It comes from one call:
 
 ```swift
 CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: .null)
@@ -141,16 +136,9 @@ Seconds since the last HID event. Any keypress or mouse movement resets it to ze
 macOS hands this to any process without permission precisely because it reveals
 nothing about *what* you did — only *that* input happened.
 
-**Which is exactly why the threshold is generous.** Idle time cannot distinguish
-"left the desk" from "reading a paper" or "thinking", so it defaults to **10 minutes**
-and is adjustable from 2 to 60 under "Pause when idle for". It started at 3 minutes,
-which interrupted reading — a short threshold punishes the parts of the work that
-don't involve typing.
-
-The lock signal is what makes that safe: proper absences get caught the instant the
-screen locks, so the fuzzy signal doesn't have to be aggressive. Lock and display
-sleep are tracked separately and OR'd, since waking a display does not mean the screen
-was unlocked.
+An earlier version also paused a running session after *N* idle minutes or when the
+screen locked, with a "Back at it?" prompt on return. That was removed: a session that
+pauses itself while you think is worse than one that overcounts by a few minutes.
 
 ### Which apps count
 
