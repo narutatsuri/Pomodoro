@@ -49,6 +49,8 @@ final class WorkDetector {
     private(set) var currentAppName = ""
     private(set) var suppressedUntil = Date.distantPast
 
+    /// When the current work app's dwell began: the later of the app coming
+    /// forward and the timer last becoming idle (with no overlay up).
     private var workAppFocusedSince: Date?
     private var poller: Timer?
 
@@ -64,12 +66,13 @@ final class WorkDetector {
 
     /// Declining a nudge should quiet it for a while rather than re-asking a minute
     /// later; that is what makes it a reminder instead of nagging.
-    func snooze(_ seconds: TimeInterval = 900) {
-        suppressedUntil = Date().addingTimeInterval(seconds)
+    func snooze(_ seconds: TimeInterval = 900, at now: Date = Date()) {
+        suppressedUntil = now.addingTimeInterval(seconds)
         workAppFocusedSince = nil
     }
 
-    private init() {}
+    /// Internal rather than private only so the self-test can use a fresh one.
+    init() {}
 
     func start() {
         NSWorkspace.shared.notificationCenter.addObserver(
@@ -94,8 +97,8 @@ final class WorkDetector {
     }
 
     /// Called when the user stops a session by hand, so auto-start doesn't undo it.
-    func suppress() {
-        suppressedUntil = Date().addingTimeInterval(Self.cooldown)
+    func suppress(at now: Date = Date()) {
+        suppressedUntil = now.addingTimeInterval(Self.cooldown)
         workAppFocusedSince = nil
     }
 
@@ -110,11 +113,15 @@ final class WorkDetector {
     // MARK: - Signals
 
     private func appChanged(to app: NSRunningApplication?) {
-        currentAppName = app?.localizedName ?? ""
-        currentAppIsWork = WorkApps.matches(app)
-        // Restart the dwell clock on every switch, so it measures *sustained* focus.
-        workAppFocusedSince = currentAppIsWork ? Date() : nil
+        focusChanged(isWork: WorkApps.matches(app), name: app?.localizedName ?? "")
         evaluate()
+    }
+
+    func focusChanged(isWork: Bool, name: String, at now: Date = Date()) {
+        currentAppName = name
+        currentAppIsWork = isWork
+        // Restart the dwell clock on every switch, so it measures *sustained* focus.
+        workAppFocusedSince = isWork ? now : nil
     }
 
     /// Seconds since the last keyboard or mouse event, system-wide.
@@ -132,6 +139,8 @@ final class WorkDetector {
         var focusedFor: TimeInterval?
         var idleSeconds: TimeInterval
         var isSuppressed: Bool
+        /// The break overlay (or its "Break over" prompt) is on screen.
+        var overlayUp = false
     }
 
     enum Decision: Equatable { case none, startWork }
@@ -143,6 +152,8 @@ final class WorkDetector {
         // A running session is left entirely alone: nothing here can pause, resume
         // or stop one. `phase == .idle` below is what enforces that.
         guard i.phase == .idle, !i.isSuppressed, i.appIsWork else { return .none }
+        // Never ask underneath the overlay, where nobody can see it.
+        guard !i.overlayUp else { return .none }
         // Sitting in the editor without touching anything is not starting work.
         guard i.idleSeconds < dwell else { return .none }
         guard let held = i.focusedFor, held >= dwell else { return .none }
@@ -151,18 +162,33 @@ final class WorkDetector {
 
     private func evaluate() {
         guard isEnabled else { return }
+        let decision = step(mode: mode, phase: TimerManager.shared.phase,
+                            overlayUp: OverlayController.shared.mode != .hidden,
+                            idleSeconds: Self.idleSeconds)
+        if decision == .startWork { onShouldStartWork?() }
+    }
+
+    /// One evaluation, with every input passed in so the bookkeeping around the
+    /// pure `decide` can be tested too.
+    func step(mode: WorkDetectionMode, phase: Phase, overlayUp: Bool,
+              idleSeconds: TimeInterval, at now: Date = Date()) -> Decision {
+        // During a session, a break or the "Break over" prompt, the dwell clock
+        // restarts: it measures focus since the timer went idle, not the 40
+        // minutes you have been in the editor across focus and break.
+        if phase != .idle || overlayUp {
+            if currentAppIsWork { workAppFocusedSince = now }
+            return .none
+        }
         let decision = Self.decide(.init(
             mode: mode,
-            phase: TimerManager.shared.phase,
+            phase: phase,
             appIsWork: currentAppIsWork,
-            focusedFor: workAppFocusedSince.map { Date().timeIntervalSince($0) },
-            idleSeconds: Self.idleSeconds,
-            isSuppressed: Date() < suppressedUntil))
-
-        if decision == .startWork {
-            workAppFocusedSince = nil
-            onShouldStartWork?()
-        }
+            focusedFor: workAppFocusedSince.map { now.timeIntervalSince($0) },
+            idleSeconds: idleSeconds,
+            isSuppressed: now < suppressedUntil,
+            overlayUp: overlayUp))
+        if decision == .startWork { workAppFocusedSince = nil }
+        return decision
     }
 }
 

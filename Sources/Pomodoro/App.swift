@@ -208,6 +208,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         check("self-test never wrote the real log", SessionLog.fileURL.path.hasPrefix(scratch.path))
         try? FileManager.default.removeItem(at: scratch)
+        check("no nudge under the break overlay", decide({ var i = input(); i.overlayUp = true; return i }()) == .none)
+
+        // --- work detection over time (dwell clock, snooze, cooldown) ---
+        let t0 = t(9, 0)
+        func sec(_ s: Double) -> Date { t0.addingTimeInterval(s) }
+        var d = WorkDetector()
+        d.focusChanged(isWork: true, name: "Cursor", at: t0)
+        // 25 min of focus, 5 min of break with the overlay up, then the break ends.
+        _ = d.step(mode: .auto, phase: .work, overlayUp: false, idleSeconds: 2, at: sec(25 * 60))
+        _ = d.step(mode: .auto, phase: .shortBreak, overlayUp: true, idleSeconds: 2, at: sec(30 * 60))
+        check("break ending does not start focus at once",
+              d.step(mode: .auto, phase: .idle, overlayUp: false, idleSeconds: 2, at: sec(30 * 60 + 5)) == .none,
+              "editor focused across focus + break")
+        check("dwell restarts once the timer is idle",
+              d.step(mode: .auto, phase: .idle, overlayUp: false, idleSeconds: 2, at: sec(30 * 60 + 35)) == .startWork)
+
+        d = WorkDetector()
+        d.focusChanged(isWork: true, name: "Cursor", at: t0)
+        _ = d.step(mode: .ask, phase: .shortBreak, overlayUp: true, idleSeconds: 2, at: sec(5 * 60))
+        check("no nudge while the 'Break over' prompt is up",
+              d.step(mode: .ask, phase: .idle, overlayUp: true, idleSeconds: 2, at: sec(40 * 60)) == .none)
+
+
         print(fails == 0 ? "\nALL PASS" : "\n\(fails) FAILURE(S)")
         exit(fails == 0 ? 0 : 1)
     }
