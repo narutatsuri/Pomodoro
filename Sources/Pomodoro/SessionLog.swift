@@ -25,10 +25,13 @@ struct SessionRecord: Codable {
 }
 
 struct HourBucket: Identifiable {
+    /// Local clock hour, for the label. Not unique: on the day clocks go back,
+    /// 01:00 happens twice.
     let hour: Int
+    let start: Date
     let workMinutes: Double
     let breakMinutes: Double
-    var id: Int { hour }
+    var id: Date { start }
     var totalMinutes: Double { workMinutes + breakMinutes }
 }
 
@@ -119,14 +122,20 @@ enum SessionLog {
         let relevant = records.filter { $0.end > dayStart && $0.start < dayEnd }
         guard !relevant.isEmpty else { return DaySummary() }
 
-        var work = [Double](repeating: 0, count: 24)
-        var rest = [Double](repeating: 0, count: 24)
+        // Real hours from the calendar, not dayStart + h×3600: a DST day has 23
+        // or 25 of them, and after the change every offset would be mislabelled.
+        var hours: [(start: Date, end: Date)] = []
+        var hourStart = dayStart
+        while hourStart < dayEnd, let next = calendar.date(byAdding: .hour, value: 1, to: hourStart) {
+            hours.append((hourStart, min(next, dayEnd)))
+            hourStart = next
+        }
+        var work = [Double](repeating: 0, count: hours.count)
+        var rest = [Double](repeating: 0, count: hours.count)
 
         for r in relevant {
-            for h in 0..<24 {
-                let hourStart = dayStart.addingTimeInterval(Double(h) * 3600)
-                let hourEnd = hourStart.addingTimeInterval(3600)
-                let overlap = min(r.end, hourEnd).timeIntervalSince(max(r.start, hourStart))
+            for (h, hour) in hours.enumerated() {
+                let overlap = min(r.end, hour.end).timeIntervalSince(max(r.start, hour.start))
                 guard overlap > 0 else { continue }
                 if r.isWork { work[h] += overlap / 60 } else { rest[h] += overlap / 60 }
             }
@@ -140,10 +149,11 @@ enum SessionLog {
 
         // Keep the span contiguous from first to last active hour: the empty hours
         // in between are signal, not noise.
-        let active = (0..<24).filter { work[$0] + rest[$0] > 0.05 }
+        let active = hours.indices.filter { work[$0] + rest[$0] > 0.05 }
         guard let first = active.first, let last = active.last else { return summary }
         summary.buckets = (first...last).map {
-            HourBucket(hour: $0, workMinutes: work[$0], breakMinutes: rest[$0])
+            HourBucket(hour: calendar.component(.hour, from: hours[$0].start), start: hours[$0].start,
+                       workMinutes: work[$0], breakMinutes: rest[$0])
         }
         return summary
     }

@@ -122,6 +122,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         check("focus share", abs((s.focusShare ?? 0) - 0.75) < 0.001,
               String(format: "%.3f (expect 0.750)", s.focusShare ?? -1))
 
+        // DST days have 25 and 23 hours; hours are labelled by the local clock.
+        var ny = Calendar(identifier: .gregorian)
+        ny.timeZone = TimeZone(identifier: "America/New_York")!
+        func local(_ m: Int, _ d: Int, _ h: Int, _ min: Int = 0) -> Date {
+            ny.date(from: DateComponents(year: 2026, month: m, day: d, hour: h, minute: min))!
+        }
+        let fallBack = local(11, 1, 0)
+        let lateNov = SessionLog.summarize([rec(.work, local(11, 1, 23), local(11, 1, 23, 30))], for: fallBack, calendar: ny)
+        check("fall-back day: 23:00 is labelled 23:00 (25-hour day)",
+              lateNov.buckets.map(\.hour) == [23] && abs(lateNov.workMinutes - 30) < 0.01,
+              "hours \(lateNov.buckets.map(\.hour)), \(lateNov.workMinutes) min")
+        // 01:00 EDT to 01:00 EST + 1h: two distinct one-o'clock hours.
+        let twice = SessionLog.summarize([rec(.work, fallBack.addingTimeInterval(3600), fallBack.addingTimeInterval(3 * 3600))],
+                                         for: fallBack, calendar: ny)
+        check("fall-back day: the repeated 01:00 hour is kept",
+              twice.buckets.map(\.hour) == [1, 1] && twice.buckets.allSatisfy { abs($0.workMinutes - 60) < 0.01 },
+              "hours \(twice.buckets.map(\.hour))")
+        let springForward = local(3, 8, 0)
+        let morning = SessionLog.summarize([rec(.work, local(3, 8, 3), local(3, 8, 3, 30))], for: springForward, calendar: ny)
+        check("spring-forward day: 03:00 is labelled 03:00 (23-hour day)",
+              morning.buckets.map(\.hour) == [3] && abs(morning.workMinutes - 30) < 0.01,
+              "hours \(morning.buckets.map(\.hour))")
+
         // Round-trip through a temp file — never the real log.
         let tmp = scratch.appendingPathComponent("roundtrip.jsonl")
         SessionLog.append(rec(.work, t(9, 0), t(9, 25)), to: tmp)
