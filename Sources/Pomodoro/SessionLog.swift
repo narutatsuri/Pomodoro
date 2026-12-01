@@ -50,7 +50,8 @@ struct DaySummary {
 /// Append-only JSONL. One line per interval — cheap to write, trivially greppable,
 /// and safe to accumulate for years.
 enum SessionLog {
-    static let dir = FileManager.default.homeDirectoryForCurrentUser
+    /// Variable only so `--selftest` can point every write at a temp directory.
+    nonisolated(unsafe) static var dir = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent("Library/Application Support/Pomodoro")
     static var fileURL: URL { dir.appendingPathComponent("sessions.jsonl") }
 

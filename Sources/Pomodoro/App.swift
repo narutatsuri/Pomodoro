@@ -13,7 +13,6 @@ enum AppAssets {
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
-        if ProcessInfo.processInfo.environment["POMO_SELFTEST"] == "1" { Self.selfTest() }
         MainActor.assumeIsolated {
             let timer = TimerManager.shared
             let overlay = OverlayController.shared
@@ -57,6 +56,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     static func selfTest() -> Never {
+        // Everything the tests log goes to a throwaway directory, never the real log.
+        let scratch = FileManager.default.temporaryDirectory
+            .appendingPathComponent("pomo-selftest-\(UUID().uuidString)", isDirectory: true)
+        SessionLog.dir = scratch
         var fails = 0
         func check(_ label: String, _ ok: Bool, _ detail: String = "") {
             print("\(ok ? "PASS" : "FAIL")  \(label)\(detail.isEmpty ? "" : " — \(detail)")")
@@ -120,9 +123,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
               String(format: "%.3f (expect 0.750)", s.focusShare ?? -1))
 
         // Round-trip through a temp file — never the real log.
-        let tmp = FileManager.default.temporaryDirectory
-            .appendingPathComponent("pomo-selftest-\(UUID().uuidString).jsonl")
-        defer { try? FileManager.default.removeItem(at: tmp) }
+        let tmp = scratch.appendingPathComponent("roundtrip.jsonl")
         SessionLog.append(rec(.work, t(9, 0), t(9, 25)), to: tmp)
         SessionLog.append(rec(.shortBreak, t(9, 25), t(9, 30)), to: tmp)
         SessionLog.append(rec(.work, t(9, 30), t(9, 30).addingTimeInterval(2)), to: tmp)  // too short
@@ -176,6 +177,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
               },
               "the only signal left is startWork, and that requires phase == .idle")
 
+        check("self-test never wrote the real log", SessionLog.fileURL.path.hasPrefix(scratch.path))
+        try? FileManager.default.removeItem(at: scratch)
         print(fails == 0 ? "\nALL PASS" : "\n\(fails) FAILURE(S)")
         exit(fails == 0 ? 0 : 1)
     }
@@ -190,7 +193,19 @@ enum DayReportWindow {
     static let id = "day-report"
 }
 
+/// Handles command-line modes before any UI exists, so `--selftest` runs
+/// headless and its exit status means something.
 @main
+enum Main {
+    static func main() {
+        if CommandLine.arguments.contains("--selftest")
+            || ProcessInfo.processInfo.environment["POMO_SELFTEST"] == "1" {
+            MainActor.assumeIsolated { AppDelegate.selfTest() }
+        }
+        PomodoroApp.main()
+    }
+}
+
 struct PomodoroApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @State private var timer = TimerManager.shared

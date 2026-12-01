@@ -217,12 +217,14 @@ is needed to start.
 through the file system:
 
 ```sh
-POMO_SELFTEST=1 /Applications/Pomodoro.app/Contents/MacOS/Pomodoro
+/Applications/Pomodoro.app/Contents/MacOS/Pomodoro --selftest
 ```
 
-11 checks covering hour splitting, midnight crossing, day exclusion, work/break
-separation, idle-hour retention, focus share, and the append/read round-trip (through
-a temp file — it never writes to the real log). Retained rather than stripped, because
+It runs before any UI is created and exits non-zero on a failure
+(`POMO_SELFTEST=1` still works). Checks cover hour splitting, midnight crossing,
+day exclusion, work/break separation, idle-hour retention, focus share, the
+append/read round-trip and work detection. Every `SessionLog` write is redirected
+to a temp directory first — it never writes to the real log. Retained rather than stripped, because
 this arithmetic will be touched again if calibration gets built. Run it after changing
 anything in `SessionLog`.
 
