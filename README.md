@@ -2,8 +2,7 @@
 
 Menu bar Pomodoro timer with a full-screen break overlay.
 
-Rewritten 2026-07-30 from the compiled 2025 binary, whose source no longer existed
-anywhere on this Mac.
+Rewritten 2026-07-30 from a compiled 2025 binary whose source had been lost.
 
 ## Build & install
 
@@ -218,9 +217,8 @@ anything in `SessionLog`.
 
 ## Maintenance notes
 
-**`reference/Pomodoro-original.app` is irreplaceable.** There is no Time Machine
-destination configured on this Mac and no other backup. It is committed to git for
-that reason. Do not delete it.
+**The original app in `reference/` is irreplaceable** — it is the only copy of the
+2025 build. It is committed to git for that reason. Do not delete it.
 
 The overlay opens one window per `NSScreen` with
 `[.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]` and rebuilds
